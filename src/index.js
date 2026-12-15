@@ -2,7 +2,6 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const { PrismaClient } = require('@prisma/client');
 
 // Import routes
 const authRoutes = require('./routes/auth.routes');
@@ -15,7 +14,7 @@ const leaderboardRoutes = require('./routes/leaderboard.routes');
 const adminRoutes = require('./routes/admin.routes');
 
 // Import middleware
-const { notFoundMiddleware, errorMiddleware } = require('./middleware/error.middleware');
+const { notFound, errorHandler } = require('./middleware/error.middleware');
 
 // Import configurations
 const corsOptions = require('./config/cors.config');
@@ -24,17 +23,13 @@ const corsOptions = require('./config/cors.config');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Initialize Prisma client
-const prisma = new PrismaClient();
-global.prisma = prisma;
-
 // Middleware
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Static file serving for uploads
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -52,13 +47,8 @@ app.get('/', (req, res) => {
 });
 
 // Error handling middleware
-app.use(notFoundMiddleware);
-app.use(errorMiddleware);
-
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+app.use(notFound);
+app.use(errorHandler);
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
@@ -66,3 +56,11 @@ process.on('unhandledRejection', (err) => {
   console.log(err.name, err.message);
   process.exit(1);
 });
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+}
+
+module.exports = app;

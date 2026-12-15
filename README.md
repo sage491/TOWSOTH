@@ -115,6 +115,26 @@ A complete backend for the Towsoth Edu platform built with Node.js, Express, Pri
   npm start
   ```
 
+## Deploying to Vercel
+
+Vercel detects the exported Express app in `src/index.js` and deploys it as a
+function. The project build generates the Prisma client.
+
+1. Import the repository into Vercel and set these Production environment
+   variables:
+   - `DATABASE_URL`: connection string for a reachable PostgreSQL database.
+   - `JWT_SECRET`: a long, randomly generated secret.
+   - `FRONTEND_URL`: the exact origin allowed to call the API (optional; defaults
+     to `https://towsoth-edu.com`).
+2. Deploy and verify the root route returns the API welcome message.
+3. Before using database-backed routes, initialize the database from
+   `prisma/schema.prisma` (for a new database, run `npx prisma db push` with the
+   production `DATABASE_URL` from a trusted environment).
+
+Vercel functions do not persist local filesystem writes, and `express.static()`
+does not serve assets on Vercel. Note uploads therefore need durable object
+storage and a corresponding serving URL before relying on uploads in production.
+
 ## API Documentation
 
 ### Authentication
