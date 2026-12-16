@@ -1,217 +1,247 @@
-# Towsoth Edu Backend
+# Towsoth Edu — Unified Platform
 
-A complete backend for the Towsoth Edu platform built with Node.js, Express, Prisma, and PostgreSQL.
+One React app (port 3000) serving Student, Faculty, Admin, and Super Admin panels, backed by
+one Express + MongoDB server (port 5000).
 
-## Features
+---
 
-- **Authentication & User Management**
-  - JWT-based authentication (login, signup, logout)
-  - Role-based access control (Student, Admin)
-  - Secure password hashing with bcrypt
-
-- **Student Dashboard**
-  - APIs for enrolled subjects
-  - Subject details (notes, videos, quizzes)
-  - Progress tracking
-
-- **Subject & Content Management**
-  - Subject listing and details
-  - Notes and videos management
-  - Support for file uploads and video embeds
-
-- **Quiz System**
-  - Quiz creation and management
-  - Quiz attempts and scoring
-  - Question management
-
-- **Leaderboard System**
-  - Global and subject-specific leaderboards
-  - Students ranked by progress and quiz scores
-
-- **Admin Features**
-  - User management
-  - Content management (subjects, notes, videos, quizzes)
-  - System statistics
-
-- **Progress Tracking**
-  - Completed/pending tasks for students
-  - Quiz scores, notes completed, videos watched
-
-## Tech Stack
-
-- **Backend**: Node.js, Express
-- **Database**: PostgreSQL with Prisma ORM
-- **Authentication**: JWT, bcrypt
-- **Validation**: Zod
-- **File Handling**: Multer
-
-## Project Structure
+## 1. Project Structure
 
 ```
-├── prisma/
-│   ├── schema.prisma    # Database schema
-│   └── seed.js          # Seed data for testing
-├── src/
-│   ├── controllers/     # Request handlers
-│   ├── middleware/      # Custom middleware
-│   ├── prisma/          # Prisma client
-│   ├── routes/          # API routes
-│   └── index.js         # Entry point
-├── .env                 # Environment variables
-├── .gitignore           # Git ignore file
-├── package.json         # Dependencies and scripts
-└── README.md            # Project documentation
+towsoth-edu/
+├── backend/                 ← Express + MongoDB, port 5000
+│   ├── server.js            ← entry point
+│   ├── .env.example         ← safe template for local configuration
+│   ├── models/               (Student, Faculty, Admin, SuperAdmin, Institution, Plan, etc.)
+│   ├── controllers/
+│   ├── routes/
+│   └── middleware/
+└── frontend/                ← unified React app, port 3000
+    └── src/
+        ├── App.tsx           ← root router: one login, then /student|/admin|/super-admin|/faculty
+        ├── student/          ← student panel
+        ├── faculty/          ← faculty panel
+        ├── admin/            ← admin panel
+        └── superadmin/       ← super admin panel
 ```
 
-## Getting Started
+---
 
-### Prerequisites
+## 2. Setup
 
-- Node.js (v14 or higher)
-- PostgreSQL database
-- npm or yarn
+### Backend
 
-### Installation
+```bash
+cd backend
+npm install
+```
 
-1. Clone the repository:
-   ```
-   git clone <repository-url>
-   cd towsoth-edu-backend
-   ```
+Confirm MongoDB is running locally on the default port (`mongodb://localhost:27017`).
+Copy `backend/.env.example` to `backend/.env` and set `MONGO_URI` to your development
+database. Deployment environments must provide `MONGO_URI` through their environment
+settings. Do not commit `.env` files.
 
-2. Install dependencies:
-   ```
-   npm install
-   ```
+```bash
+npm run dev
+```
 
-3. Set up environment variables:
-   Create a `.env` file in the root directory with the following variables:
-   ```
-   DATABASE_URL="postgresql://username:password@localhost:5432/towsoth_edu"
-   JWT_SECRET="your-secret-key"
-   PORT=5000
-   NODE_ENV=development
-   ```
+You should see:
+```
+✅  MongoDB connected: ...
+✅  Super Admin bootstrapped: superadmin@towsoth.dev
+✅  Master Admin bootstrapped: admin@towsoth.dev
+🚀  Towsoth Edu backend running on http://localhost:5000
+```
 
-4. Run database migrations:
-   ```
-   npx prisma migrate dev --name init
-   ```
+The bootstrap accounts are only created once — if you've already run this before and
+they exist, you'll just see the server start without the bootstrap lines, which is fine.
 
-5. Seed the database with test data:
-   ```
-   npx prisma db seed
-   ```
+Seed the 3 default plans (needed for Super Admin → Plans, and for creating institutions):
 
-### Running the Application
+```bash
+npm run seed
+```
 
-- Development mode:
-  ```
-  npm run dev
-  ```
+### Backend E2E tests
 
-- Production mode:
-  ```
-  npm start
-  ```
+Use a separate MongoDB database whose name includes `test`, `testing`, or `e2e`.
+Set `NODE_ENV=test` and `MONGO_TEST_URI` in the backend environment before starting
+the backend, then run `npm run test:e2e` from `backend`. The server refuses to start
+in test mode without that isolated test database configuration.
 
-## Deploying to Vercel
+### Frontend
 
-Vercel detects the exported Express app in `src/index.js` and deploys it as a
-function. The project build generates the Prisma client.
+In a separate terminal:
 
-1. Import the repository into Vercel and set these Production environment
-   variables:
-   - `DATABASE_URL`: connection string for a reachable PostgreSQL database.
-   - `JWT_SECRET`: a long, randomly generated secret.
-   - `FRONTEND_URL`: the exact origin allowed to call the API (optional; defaults
-     to `https://towsoth-edu.com`).
-2. Deploy and verify the root route returns the API welcome message.
-3. Before using database-backed routes, initialize the database from
-   `prisma/schema.prisma` (for a new database, run `npx prisma db push` with the
-   production `DATABASE_URL` from a trusted environment).
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-Vercel functions do not persist local filesystem writes, and `express.static()`
-does not serve assets on Vercel. Note uploads therefore need durable object
-storage and a corresponding serving URL before relying on uploads in production.
+Open **http://localhost:3000**.
 
-## API Documentation
+---
 
-### Authentication
+## 3. Login Credentials (bootstrapped automatically)
 
-- `POST /api/auth/register` - Register a new user
-- `POST /api/auth/login` - Login and get JWT token
-- `GET /api/auth/profile` - Get current user profile
+| Role | Email | Password |
+|---|---|---|
+| Super Admin | `superadmin@towsoth.dev` | `SuperAdmin@123` |
+| Admin | `admin@towsoth.dev` | `Admin@123` |
 
-### Subjects
+There are no pre-seeded Student or Faculty accounts — you create those yourself via
+the Admin panel during testing (see below), which is itself part of what needs testing.
 
-- `GET /api/subjects` - Get all subjects
-- `GET /api/subjects/:id` - Get subject by ID
-- `GET /api/subjects/enrolled` - Get enrolled subjects (authenticated)
-- `POST /api/subjects/enroll/:id` - Enroll in a subject (authenticated)
-- `POST /api/subjects` - Create a new subject (admin only)
-- `PUT /api/subjects/:id` - Update a subject (admin only)
-- `DELETE /api/subjects/:id` - Delete a subject (admin only)
+---
 
-### Notes
+## 4. Manual Testing Checklist
 
-- `GET /api/notes` - Get all notes
-- `GET /api/notes/:id` - Get note by ID
-- `GET /api/notes/subject/:subjectId` - Get notes by subject
-- `POST /api/notes/:id/complete` - Mark note as completed (authenticated)
-- `POST /api/notes` - Create a new note (admin only)
-- `PUT /api/notes/:id` - Update a note (admin only)
-- `DELETE /api/notes/:id` - Delete a note (admin only)
+Test in this order — later steps depend on data created in earlier ones.
 
-### Videos
+### 4.1 — Auth & Routing
 
-- `GET /api/videos` - Get all videos
-- `GET /api/videos/:id` - Get video by ID
-- `GET /api/videos/subject/:subjectId` - Get videos by subject
-- `POST /api/videos/:id/watch` - Mark video as watched (authenticated)
-- `POST /api/videos` - Create a new video (admin only)
-- `PUT /api/videos/:id` - Update a video (admin only)
-- `DELETE /api/videos/:id` - Delete a video (admin only)
+- [ ] Go to `localhost:3000`. You should see one login screen (not three).
+- [ ] Log in as **Super Admin**. You should land on `/super-admin/dashboard`.
+- [ ] Refresh the page. You should stay logged in (session persists).
+- [ ] Log out (top-right menu). You should return to the login screen.
+- [ ] Log in as **Admin**. You should land on `/admin/dashboard`.
+- [ ] While logged in as Admin, manually edit the URL to `/super-admin/dashboard`. You
+      should be redirected back to `/admin/dashboard` (Admin cannot access Super Admin).
+- [ ] Try logging in with a wrong password. You should see a clear error message, not
+      a crash or blank screen.
+- [ ] Try logging in with an email that doesn't exist. Same — clear error, no crash.
 
-### Quizzes
+### 4.2 — Super Admin Panel
 
-- `GET /api/quizzes` - Get all quizzes
-- `GET /api/quizzes/:id` - Get quiz by ID
-- `GET /api/quizzes/subject/:subjectId` - Get quizzes by subject
-- `POST /api/quizzes/:quizId/submit` - Submit quiz attempt (authenticated)
-- `GET /api/quizzes/attempts/me` - Get user's quiz attempts (authenticated)
-- `POST /api/quizzes` - Create a new quiz (admin only)
-- `PUT /api/quizzes/:id` - Update a quiz (admin only)
-- `DELETE /api/quizzes/:id` - Delete a quiz (admin only)
+- [ ] **Dashboard**: loads without error, shows institution/user counts (will be low —
+      only 1 institution and 2 users exist at this point).
+- [ ] **Institutions**: list may be empty at first since no Institution document exists
+      yet. Create one via the "Add Institution" wizard:
+  - [ ] Click Add Institution, fill all steps, pick a plan, submit.
+  - [ ] Confirm it appears in the list immediately after.
+  - [ ] Try submitting with a missing required field (e.g. no admin email) — you
+        should see a validation error, the wizard should NOT close.
+- [ ] **Institutions → Suspend**: suspend the institution you just created, confirm its
+      status updates to "suspended" in the UI without a page refresh.
+- [ ] **Institutions → Resume**: resume it, confirm status flips back to "active".
+- [ ] **Institutions → Change Plan**: change its plan, confirm the new plan name shows.
+- [ ] **Users**: should show the Super Admin and Admin accounts (and the new
+      institution's admin account, if you created one above).
+- [ ] **Users → Suspend**: suspend a user, confirm status updates.
+- [ ] **Users → Force Logout**: click it on a user, confirm it succeeds (returns a
+      success toast).
+- [ ] **Users → Reset Password**: click it, confirm success toast. Check your backend
+      terminal — if `SMTP_HOST` is blank in `.env`, the email is logged to console
+      instead of sent. Confirm you see a `📧 [EMAIL — DEV MODE]` block with a temp
+      password printed there.
+- [ ] **Plans**: should show Starter/Pro/Enterprise (from `npm run seed`).
+- [ ] **Audit Logs / System Logs**: should show entries for every action you just took
+      above (institution created, suspended, user suspended, etc.) with real timestamps.
 
-### Progress
+### 4.3 — Admin Panel
 
-- `GET /api/progress` - Get user's overall progress (authenticated)
-- `GET /api/progress/subject/:subjectId` - Get progress by subject (authenticated)
-- `GET /api/progress/completed` - Get completed items (authenticated)
-- `GET /api/progress/pending` - Get pending items (authenticated)
+Log out, log back in as Admin (`admin@towsoth.dev`).
 
-### Leaderboard
+- [ ] **Dashboard**: loads, shows 0 students / 0 faculty initially (expected — none
+      created yet).
+- [ ] Sidebar layout: confirm the sidebar does NOT overlap the main content, and stays
+      fixed while the content area scrolls independently.
 
-- `GET /api/leaderboard` - Get global leaderboard
-- `GET /api/leaderboard/subject/:subjectId` - Get subject leaderboard
+**Create the foundational structure first (students/faculty need a stream + batch to exist):**
 
-### Admin
+- [ ] There's currently no "Add Stream" / "Add Batch" UI button — these write endpoints
+      exist on the backend (`POST /api/admin/streams`, `POST /api/admin/batches`) but
+      have no button wired to them yet. **You will need to create a stream and a batch
+      directly via an API testing tool (Postman/Insomnia/curl) before student creation
+      will work**, since the Add Student form requires picking an existing stream/batch
+      from a dropdown that will be empty otherwise. See section 4.5 below for exact
+      request shapes.
 
-- `GET /api/admin/users` - Get all users (admin only)
-- `GET /api/admin/users/:id` - Get user by ID (admin only)
-- `PATCH /api/admin/users/:id/role` - Update user role (admin only)
-- `DELETE /api/admin/users/:id` - Delete user (admin only)
-- `GET /api/admin/stats` - Get system statistics (admin only)
+**Once a stream and batch exist:**
 
-## Test Accounts
+- [ ] **Students → Add Student**: fill the form. Leave email blank on purpose first.
+  - [ ] Submit. Confirm success toast says "welcome email sent".
+  - [ ] Check the backend terminal for the dev-mode email log — confirm the auto-generated
+        email looks like `<rollno>@towsoth.dev` and the password shown equals the roll
+        number you entered.
+  - [ ] Confirm the new student appears in the Students list immediately.
+- [ ] **Add Student again**, this time with a real email and the SAME roll number + same
+      batch as before. Confirm you get a clear "roll number already exists in this batch"
+      error, and the modal stays open (doesn't fake-succeed).
+- [ ] **Add Student** with an email that's already used by another student. Confirm a
+      clear duplicate-email error.
+- [ ] **Faculty → Add Faculty**: fill the form, submit. Confirm success toast, confirm a
+      temporary password was emailed (check backend terminal dev-log).
+- [ ] **Add Faculty** again with the same email. Confirm duplicate-email error.
+- [ ] Browse Students/Faculty/Streams/Batches list pages — confirm everything you
+      created shows up, and the data persists after a full page refresh (proves it's
+      really in MongoDB, not just local React state).
 
-After seeding the database, you can use these test accounts:
+### 4.4 — Student Panel
 
-- **Admin**:
-  - Email: admin@towsoth.edu
-  - Password: admin123
+- [ ] Log out from Admin. Log in using the student account you just created — email is
+      either what you typed, or `<rollno>@towsoth.dev` if you left it blank — and
+      password = the roll number.
+- [ ] Confirm you land on `/student/dashboard`, NOT the admin or super-admin panel.
+- [ ] Click around Subjects, Tests, Planner, Analytics, Leaderboard — confirm each page
+      loads without a blank screen or console error (open browser dev tools → Console
+      tab while doing this).
+- [ ] Log out. Confirm you return to the shared login screen.
 
-- **Student**:
-  - Email: john@example.com
-  - Password: student123
+### 4.5 — API Edge Cases (use Postman/Insomnia/curl — UI doesn't cover these)
+
+First, log in via `POST http://localhost:5000/api/auth/login` with admin credentials to
+get an `accessToken`, then include `Authorization: Bearer <token>` on the requests below.
+
+**Create a Stream (needed before students can be added via the UI):**
+```
+POST http://localhost:5000/api/admin/streams
+Body: { "name": "JEE 2025", "code": "JEE25", "programType": "UG", "duration": 2 }
+```
+
+**Create a Batch:**
+```
+POST http://localhost:5000/api/admin/batches
+Body: { "name": "Batch A", "streamId": "<the stream _id from the response above>", "academicYear": "2025-26" }
+```
+
+**Edge cases to manually try and confirm they fail gracefully (not a 500 crash):**
+- [ ] `POST /api/admin/students` with no `name` → expect 400, not a crash.
+- [ ] `POST /api/admin/batches` with a `streamId` that doesn't exist → expect 400
+      ("selected stream does not exist"), not a crash.
+- [ ] `DELETE /api/admin/streams/:id` on a stream that has batches under it → expect
+      409 conflict, not a silent delete that orphans the batches.
+- [ ] Hit any `/api/admin/*` or `/api/super-admin/*` endpoint with NO Authorization
+      header → expect 401, not data leaking through.
+- [ ] Hit any `/api/super-admin/*` endpoint using an **Admin's** token (not Super
+      Admin's) → expect 403 (role guard working).
+- [ ] Wait 15+ minutes without using the app, then try any action → access token should
+      expire; confirm the frontend automatically refreshes it (you stay logged in) rather
+      than silently failing.
+
+---
+
+## 5. What to report back to me
+
+For anything that fails, please send:
+1. Which step above
+2. What you expected vs. what actually happened
+3. The exact error message (browser console AND backend terminal output)
+4. Network tab → the failing request's status code and response body, if it's an API call
+
+This is the fastest way for me to fix it precisely rather than guessing.
+
+---
+
+## 6. Known, Already-Acknowledged Gaps
+
+- No "Add Stream" / "Add Batch" / "Add Subject" buttons in the Admin UI yet — the
+  backend endpoints exist (`POST /api/admin/streams`, `POST /api/admin/batches`),
+  while Student and Faculty creation have full UI modals.
+- Super Admin's Billing, Governance, Compliance, and infrastructure System Logs
+  remain limited where no corresponding external billing or observability backend exists.
+  Security Center and AI Control Center are backed by real security-event and usage endpoints.
+- Student joining-link self-enrollment is backed by real backend endpoints (`/api/public`)
+  and admin link management (`/api/admin/joining-links`).
+

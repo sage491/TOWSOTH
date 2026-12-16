@@ -1,17 +1,46 @@
+# Dependencies
 node_modules/
-.env
-.env.local
-.env.development
-.env.test
-.env.production
+**/node_modules/
+
+# Build output
 dist/
-coverage/
-.DS_Store
+**/dist/
+build/
+**/build/
+# e2e test mailbox (activation/reset links) — local test runs only
+backend/tests/.mail.jsonl
+backend/tests/.server.log
+frontend/tests/.browser-*.log
+frontend/tests/.browser-mail.jsonl
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
-.idea/
-.vscode/
-*.log
-uploads/*
-!uploads/.gitkeep
+pnpm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Vercel
+.vercel/
+
+# Test / coverage
+coverage/
+.cache/
+
+# AI engineering assets — must remain committed
+# (AGENTS.md, docs/AI_CONTEXT.md, .agents/skills/, scripts/ai/,
+#  CLAUDE.md, .cursor/rules/, .github/copilot-instructions.md
+#  are NOT ignored — they are shared engineering infrastructure)
