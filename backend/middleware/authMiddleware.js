@@ -75,7 +75,12 @@ const protect = async (req, res, next) => {
       if (!user) return sendError(res, 401, "Account not found.");
       if (isAccountBlocked(user)) return sendError(res, 403, "Account deactivated. Contact admin.");
       const issuedAtMs = decoded.iatMs ?? decoded.iat * 1000;
-      if (user.sessionsInvalidatedAt && issuedAtMs < user.sessionsInvalidatedAt.getTime()) {
+      const invalidatedAtMs = user.sessionsInvalidatedAt
+        ? (user.sessionsInvalidatedAt instanceof Date
+          ? user.sessionsInvalidatedAt.getTime()
+          : Date.parse(user.sessionsInvalidatedAt))
+        : null;
+      if (invalidatedAtMs && issuedAtMs < invalidatedAtMs) {
         return sendError(res, 401, "Session expired. Please log in again.");
       }
     } else if (isAccountBlocked(user)) {
@@ -89,10 +94,10 @@ const protect = async (req, res, next) => {
       let status = "active";
       if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
         const prisma = getPrismaClient();
-        const institution = await prisma.institution.findUnique({
-          where: { id: user.institutionId },
+        const institution = await prisma.institution.findFirst({
+          where: { mongoId: String(user.institutionId) },
           select: { status: true },
-        });
+        }).catch(() => null);
         status = institution ? String(institution.status).toLowerCase() : "active";
       } else {
         status = await getInstitutionStatus(user.institutionId);

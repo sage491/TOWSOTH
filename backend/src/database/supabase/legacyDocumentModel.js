@@ -75,15 +75,56 @@ const matchesFilter = (document, filter) => {
   return true;
 };
 
+const evaluateExpression = (expression, row) => {
+  if (!expression || typeof expression !== "object") return false;
+  if (expression.$ne) {
+    const [path, expected] = expression.$ne;
+    const actual = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+    return String(actual ?? "") !== String(expected ?? "");
+  }
+  if (expression.$gte) {
+    const [path, expected] = expression.$gte;
+    const actual = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+    return getComparableDateOrNumber(actual) >= getComparableDateOrNumber(expected);
+  }
+  if (expression.$in) {
+    const [path, values = []] = expression.$in;
+    const actual = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+    return values.some((value) => String(value) === String(actual));
+  }
+  return false;
+};
+
+const getComparableDateOrNumber = (value) => {
+  if (value instanceof Date) return value.getTime();
+  const timestamp = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(timestamp) ? timestamp : Number(value);
+};
+
 class SupabaseDocument {
   constructor(modelName, schema, document) {
-    Object.assign(this, clone(document || {}));
+    const plain = clone(document || {});
+    if (schema?.paths) {
+      Object.entries(schema.paths).forEach(([key, path]) => {
+        if (plain[key] !== undefined) return;
+        const defaultValue = typeof path.defaultValue === "function"
+          ? path.defaultValue()
+          : path.defaultValue;
+        if (defaultValue !== undefined) plain[key] = clone(defaultValue);
+      });
+    }
+    Object.assign(this, plain);
     this._modelName = modelName;
     this._schema = schema;
     this._isSupabaseDocument = true;
     Object.entries(schema.methods || {}).forEach(([key, method]) => {
       this[key] = method.bind(this);
     });
+  }
+
+  set(path, value) {
+    setPath(this, path, clone(value));
+    return this;
   }
 
   async save() {
@@ -148,6 +189,7 @@ class SupabaseQuery {
     this.sortSpec = null;
     this.limitValue = null;
     this.skipValue = 0;
+    this.distinctField = null;
   }
 
   select(fields) {
@@ -172,6 +214,11 @@ class SupabaseQuery {
 
   lean() {
     this.isLean = true;
+    return this;
+  }
+
+  distinct(field) {
+    this.distinctField = field;
     return this;
   }
 
@@ -216,6 +263,7 @@ class SupabaseQuery {
           if (included.size && !selectedFields.every((field) => field.startsWith("+") || field.startsWith("-"))) {
             const projected = {};
             included.forEach((field) => setPath(projected, field, getPath(plain, field)));
+                if (plain._id !== undefined) setPath(projected, "_id", plain._id);
             return projected;
           }
           return plain;
@@ -231,6 +279,12 @@ class SupabaseQuery {
       result = result.map((item) => item instanceof SupabaseDocument ? item : new SupabaseDocument(this.modelName, this.schema, item));
     } else if (result && !(result instanceof SupabaseDocument)) {
       result = new SupabaseDocument(this.modelName, this.schema, result);
+    }
+    if (this.distinctField) {
+      const values = (Array.isArray(result) ? result : [result]).map((item) =>
+        getPath(item?._isSupabaseDocument ? item.toObject() : item, this.distinctField)
+      ).filter((value, index, all) => value !== undefined && all.findIndex((other) => String(other) === String(value)) === index);
+      return values;
     }
     return result;
   }
@@ -282,6 +336,14 @@ const createSupabaseModel = (modelName, schema) => {
 
     static async countDocuments(filter = {}) {
       return (await findRows(filter)).length;
+    }
+
+    static async distinct(field, filter = {}) {
+      const rows = await findRows(filter);
+      const values = rows.map((row) => getPath(row, field)).filter((value, index, all) =>
+        value !== undefined && all.findIndex((other) => String(other) === String(value)) === index
+      );
+      return values;
     }
 
     static async create(payload) {
@@ -372,8 +434,105 @@ const createSupabaseModel = (modelName, schema) => {
       return new SupabaseDocument(modelName, schema, row);
     }
 
-    static async aggregate() {
-      return [];
+    static async aggregate(pipeline = []) {
+      let rows = await findRows({});
+      for (const stage of pipeline) {
+        if (stage.$match) rows = rows.filter((row) => matchesFilter(row, stage.$match));
+        if (stage.$group) {
+          const groups = new Map();
+          for (const row of rows) {
+            const rawId = stage.$group._id;
+            const groupId = typeof rawId === "string" && rawId.startsWith("$")
+              ? getPath(row, rawId.slice(1))
+              : rawId && typeof rawId === "object"
+                ? Object.fromEntries(Object.entries(rawId).map(([key, path]) =>
+                  [key, typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path]
+                ))
+                : rawId;
+            const key = JSON.stringify(groupId);
+            if (!groups.has(key)) groups.set(key, { _id: groupId });
+            const output = groups.get(key);
+            for (const [field, expression] of Object.entries(stage.$group)) {
+              if (field === "_id") continue;
+              if (expression.$sum !== undefined) {
+                let increment = 1;
+                if (typeof expression.$sum === "object") {
+                  const cond = expression.$sum.$cond;
+                  if (cond) {
+                    const [condition, whenTrue, whenFalse] = cond;
+                    increment = evaluateExpression(condition, row) ? Number(whenTrue) : Number(whenFalse);
+                  } else if (typeof expression.$sum === "string" && expression.$sum.startsWith("$")) {
+                    increment = Number(getPath(row, expression.$sum.slice(1)) || 0);
+                  }
+                } else if (typeof expression.$sum === "number") {
+                  increment = expression.$sum;
+                } else if (typeof expression.$sum === "string" && expression.$sum.startsWith("$")) {
+                  increment = Number(getPath(row, expression.$sum.slice(1)) || 0);
+                }
+                output[field] = (output[field] || 0) + increment;
+              } else if (expression.$avg !== undefined) {
+                const valueField = expression.$avg;
+                const value = typeof valueField === "string" && valueField.startsWith("$")
+                  ? Number(getPath(row, valueField.slice(1)) || 0)
+                  : Number(valueField || 0);
+                output[`__${field}_values`] = [...(output[`__${field}_values`] || []), value];
+              } else if (expression.$addToSet !== undefined) {
+                const path = expression.$addToSet;
+                const value = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+                output[field] = output[field] || [];
+                if (!output[field].some((item) => String(item) === String(value))) output[field].push(value);
+              } else if (expression.$max !== undefined) {
+                const path = expression.$max;
+                const value = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+                if (output[field] === undefined || String(value) > String(output[field])) output[field] = value;
+              } else if (expression.$first !== undefined) {
+                const path = expression.$first;
+                if (output[field] === undefined) {
+                  output[field] = typeof path === "string" && path.startsWith("$") ? getPath(row, path.slice(1)) : path;
+                }
+              }
+            }
+          }
+          rows = Array.from(groups.values()).map((group) => {
+            for (const field of Object.keys(group).filter((key) => key.endsWith("_values"))) {
+              const name = field.slice(2, -7);
+              group[name] = (group[field].reduce((sum, value) => sum + value, 0) / group[field].length) || 0;
+              delete group[field];
+            }
+            return group;
+          });
+        }
+        if (stage.$project) {
+          rows = rows.map((row) => {
+            const projected = {};
+            for (const [field, expression] of Object.entries(stage.$project)) {
+              if (expression === 0) continue;
+              if (expression === 1) {
+                const value = getPath(row, field);
+                if (value !== undefined) projected[field] = value;
+              } else if (typeof expression === "string" && expression.startsWith("$")) {
+                projected[field] = getPath(row, expression.slice(1));
+              }
+            }
+            return projected;
+          });
+        }
+        if (stage.$sort) {
+          const entries = Object.entries(stage.$sort);
+          rows.sort((left, right) => {
+            for (const [field, direction] of entries) {
+              const a = getPath(left, field);
+              const b = getPath(right, field);
+              if (String(a) === String(b)) continue;
+              const comparison = String(a ?? "") < String(b ?? "") ? -1 : 1;
+              return comparison * (direction === -1 ? -1 : 1);
+            }
+            return 0;
+          });
+        }
+        if (stage.$limit) rows = rows.slice(0, stage.$limit);
+      }
+      return rows;
     }
   }
 
