@@ -45,6 +45,16 @@ node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 | `NODE_ENV` | **Yes** | `production` |
 | `PORT` | No | `5000` (or platform-injected `PORT`) |
 | `MONGO_URI` | **Yes** | `mongodb+srv://<user>:<pass>@cluster.mongodb.net/towsoth_edu?retryWrites=true&w=majority` |
+| `DATABASE_PROVIDER` | No | `mongodb` during migration; set `supabase` only after verified cutover |
+| `DATABASE_URL` | When Supabase cutover | Supabase pooled PostgreSQL connection string |
+| `DIRECT_DATABASE_URL` | When Supabase cutover | Direct PostgreSQL connection string for migrations |
+| `SUPABASE_URL` | When Supabase cutover | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Optional backend | Public Supabase client key; never expose service-role keys |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Supabase server identity key; never add to `VITE_*` variables |
+| `DB_POOL_MAX` | No | `5` application connections |
+| `DB_CONNECT_TIMEOUT_MS` | No | `15000` |
+| `DB_IDLE_TIMEOUT_MS` | No | `30000` |
+| `DB_KEEPALIVE_INITIAL_MS` | No | `10000` |
 | `JWT_ACCESS_SECRET` | **Yes** | 64+ char random secret (distinct from refresh secret) |
 | `JWT_REFRESH_SECRET` | **Yes** | 64+ char random secret (distinct from access secret) |
 | `JWT_ACCESS_EXPIRES_IN` | No | `15m` |
@@ -136,7 +146,7 @@ Run these checks immediately after deploying:
    ```bash
    curl -fsS https://<api-domain>/api/health
    ```
-   Confirm HTTP `200` and database status `connected`.
+   Confirm HTTP `200` and `databaseStatus` is `connected`.
 
 2. **CORS & Auth Check:**
    - Open `https://<frontend-domain>` in an incognito browser.

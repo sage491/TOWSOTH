@@ -163,6 +163,23 @@ node scripts/ai/verify-project --build  # also runs production build
 
 ## Architectural Decisions (confirmed)
 
+- Supabase PostgreSQL migration foundation: Prisma is installed with a baseline
+  institutional, academic, assessment, AI, notification, and audit schema.
+  All MongoDB model collections are also migrated to `LegacyDocument` JSONB
+  compatibility storage so existing controllers and APIs retain behavior.
+  `DATABASE_PROVIDER=supabase` is the active local cutover configuration.
+- Runtime PostgreSQL uses one shared `pg.Pool` and one shared PrismaClient.
+  The pool is capped at 5 connections, waits 15 seconds for connections,
+  releases idle connections after 30 seconds, enables TCP keepalive, and uses
+  TLS. Supabase startup and readiness checks use exponential-backoff retries.
+- Supabase Auth identity is mapped through `User.supabaseAuthId`; Express must
+  verify the Supabase token, map it to application roles and institution
+  membership, and independently enforce authorization even though Prisma uses
+  privileged database credentials.
+- Mongo ObjectIds are mapped with `MongoObjectIdMap` plus `mongoId` columns
+  during migration. Mongoose remains the only active production implementation
+  for test/E2E fallback only; local production configuration is Supabase.
+
 - Institution administrators are provisioned with an immutable globally unique
   `institutionUserId`, hashed single-use activation tokens, and a route-based
   branded login URL (`/login/:institutionSlug`). Institution slugs and admin

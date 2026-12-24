@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum RoleName {
+  SUPER_ADMIN
+  ADMIN
+  FACULTY
+  STUDENT
+}
+
+enum InstitutionStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum QuizStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+model Institution {
+  id             String             @id @default(uuid()) @db.Uuid
+  name           String             @unique
+  slug           String?            @unique
+  institutionType String             @default("Other")
+  status         InstitutionStatus  @default(ACTIVE)
+  planCode       String             @default("starter")
+  timezone       String             @default("UTC")
+  academicSession String             @default("")
+  branding       Json?
+  academicPolicy Json?
+  features       Json?
+  mongoId        String?            @unique
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  users          User[]
+  memberships    Membership[]
+  departments    Department[]
+  streams        Stream[]
+  subjects       Subject[]
+  auditLogs      AuditLog[]
+  securityEvents SecurityEvent[]
+}
+
+model Role {
+  id    String @id @default(uuid()) @db.Uuid
+  name  RoleName @unique
+  users UserRole[]
+}
+
+model User {
+  id                 String       @id @default(uuid()) @db.Uuid
+  supabaseAuthId     String?      @unique
+  institutionId      String?      @db.Uuid
+  institution        Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  name               String
+  email              String       @unique
+  status             UserStatus   @default(ACTIVE)
+  platformSuspended  Boolean      @default(false)
+  mustChangePassword Boolean      @default(false)
+  sessionsInvalidatedAt DateTime?
+  preferences        Json?
+  mongoId            String?      @unique
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  roles              UserRole[]
+  memberships        Membership[]
+  authSessions       AuthSession[]
+  auditLogs          AuditLog[]   @relation("AuditActor")
+}
+
+model UserRole {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+}
+
+model AuthSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revokedAt DateTime?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model Membership {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  userId        String      @db.Uuid
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([institutionId, userId])
+  @@index([userId])
+}
+
+model Department {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  name          String
+
+  @@unique([institutionId, name])
+  @@index([institutionId])
+}
+
+model Stream {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  name          String
+  code          String?
+  mongoId       String?     @unique
+  batches       Batch[]
+
+  @@unique([institutionId, name])
+  @@index([institutionId])
+}
+
+model Batch {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  streamId      String      @db.Uuid
+  stream        Stream      @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  name          String
+  academicYear  String?
+  mongoId       String?     @unique
+  enrollments   Enrollment[]
+
+  @@unique([institutionId, streamId, name])
+  @@index([institutionId])
+  @@index([streamId])
+}
+
+model Subject {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  name          String
+  code          String?
+  mongoId       String?     @unique
+  topics        Topic[]
+  quizzes       Quiz[]
+  enrollments   Enrollment[]
+  assignments   FacultyAssignment[]
+
+  @@unique([institutionId, name])
+  @@index([institutionId])
+}
+
+model Topic {
+  id            String      @id @default(uuid()) @db.Uuid
+  subjectId     String      @db.Uuid
+  subject       Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  name          String
+  parentId      String?     @db.Uuid
+  position      Int         @default(0)
+  metadata      Json?
+  mongoId       String?     @unique
+  questions     Question[]
+
+  @@unique([subjectId, name, parentId])
+  @@index([subjectId])
+}
+
+model Enrollment {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  userId        String      @db.Uuid
+  batchId       String      @db.Uuid
+  batch         Batch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subjectId     String?     @db.Uuid
+  subject       Subject?    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([institutionId, userId, batchId, subjectId])
+  @@index([institutionId])
+  @@index([userId])
+}
+
+model FacultyAssignment {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  facultyUserId String      @db.Uuid
+  subjectId     String      @db.Uuid
+  subject       Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  batchId       String?     @db.Uuid
+
+  @@unique([institutionId, facultyUserId, subjectId, batchId])
+  @@index([institutionId])
+  @@index([facultyUserId])
+}
+
+model Quiz {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  subjectId     String      @db.Uuid
+  subject       Subject     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  name          String
+  status        QuizStatus  @default(DRAFT)
+  totalMarks    Decimal     @default(100) @db.Decimal(10, 2)
+  weightage     Decimal     @default(0) @db.Decimal(5, 2)
+  scheduledFor  DateTime?
+  metadata      Json?
+  mongoId       String?     @unique
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  questions     QuizQuestion[]
+  attempts      QuizAttempt[]
+
+  @@index([institutionId])
+  @@index([subjectId, status])
+}
+
+model Question {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String      @db.Uuid
+  topicId       String?     @db.Uuid
+  topic         Topic?      @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  prompt        String
+  questionType  String      @default("MCQ")
+  difficulty    String      @default("Medium")
+  marks         Decimal     @default(1) @db.Decimal(10, 2)
+  explanation   String      @default("")
+  privateAnswer Json?
+  metadata      Json?
+  mongoId       String?     @unique
+  createdAt     DateTime    @default(now())
+  options       QuestionOption[]
+  quizzes       QuizQuestion[]
+  answers       Answer[]
+
+  @@index([institutionId])
+  @@index([topicId])
+}
+
+model QuestionOption {
+  id         String   @id @default(uuid()) @db.Uuid
+  questionId String   @db.Uuid
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  text       String
+  isCorrect  Boolean  @default(false)
+  position   Int      @default(0)
+
+  @@index([questionId])
+}
+
+model QuizQuestion {
+  id         String   @id @default(uuid()) @db.Uuid
+  quizId     String   @db.Uuid
+  quiz       Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questionId String   @db.Uuid
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  position   Int      @default(0)
+
+  @@unique([quizId, questionId])
+}
+
+model QuizAttempt {
+  id            String        @id @default(uuid()) @db.Uuid
+  institutionId String        @db.Uuid
+  quizId        String        @db.Uuid
+  quiz          Quiz          @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  studentUserId String        @db.Uuid
+  status        AttemptStatus @default(IN_PROGRESS)
+  score         Decimal       @default(0) @db.Decimal(10, 2)
+  maxScore      Decimal       @default(0) @db.Decimal(10, 2)
+  submittedAt   DateTime?
+  metadata      Json?
+  mongoId       String?       @unique
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  answers       Answer[]
+
+  @@unique([institutionId, quizId, studentUserId, createdAt])
+  @@index([institutionId])
+  @@index([studentUserId, submittedAt])
+}
+
+model Answer {
+  id        String      @id @default(uuid()) @db.Uuid
+  attemptId String      @db.Uuid
+  attempt   QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId String     @db.Uuid
+  question  Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  response  Json
+  isCorrect Boolean     @default(false)
+  marks     Decimal     @default(0) @db.Decimal(10, 2)
+
+  @@unique([attemptId, questionId])
+}
+
+model LearningEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @db.Uuid
+  studentUserId String   @db.Uuid
+  eventType     String
+  subjectId     String?  @db.Uuid
+  topicId       String?  @db.Uuid
+  payload       Json
+  occurredAt    DateTime @default(now())
+
+  @@index([institutionId])
+  @@index([studentUserId, occurredAt])
+}
+
+model Recommendation {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @db.Uuid
+  studentUserId String   @db.Uuid
+  title         String
+  reason        String?
+  payload       Json
+  status        String   @default("pending")
+  mongoId       String?  @unique
+  createdAt     DateTime @default(now())
+
+  @@index([institutionId])
+  @@index([studentUserId, status])
+}
+
+model Notification {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String?  @db.Uuid
+  userId        String   @db.Uuid
+  userRole      RoleName
+  title         String
+  message       String
+  link          String?
+  readAt        DateTime?
+  mongoId       String?  @unique
+  createdAt     DateTime @default(now())
+
+  @@index([institutionId])
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String?     @db.Uuid
+  institution   Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  actorUserId   String?     @db.Uuid
+  actor         User?       @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  action        String
+  entityType    String
+  entityId      String?
+  details       Json?
+  mongoId       String?     @unique
+  createdAt     DateTime    @default(now())
+
+  @@index([institutionId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model SecurityEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  institutionId String?     @db.Uuid
+  institution   Institution? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
+  eventType     String
+  severity      String
+  outcome       String
+  detail        String?
+  metadata      Json?
+  mongoId       String?     @unique
+  createdAt     DateTime    @default(now())
+
+  @@index([institutionId, createdAt])
+  @@index([eventType, createdAt])
+}
+
+model MongoObjectIdMap {
+  id          String   @id @default(uuid()) @db.Uuid
+  mongoId     String
+  entityType  String
+  postgresId  String   @db.Uuid
+  migratedAt  DateTime @default(now())
+
+  @@unique([mongoId, entityType])
+  @@index([entityType, postgresId])
+}
+
+model LegacyDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  modelName      String
+  collectionName String
+  mongoId        String
+  institutionId  String?
+  document       Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([modelName, mongoId])
+  @@index([modelName])
+  @@index([institutionId])
+  @@index([collectionName])
+}

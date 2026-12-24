@@ -7,6 +7,8 @@ const Admin = require("../models/Admin");
 const SuperAdmin = require("../models/SuperAdmin");
 const Institution = require("../models/Institution");
 const { isAccountBlocked } = require("../utils/accounts");
+const { verifySupabaseAccessToken, findMappedUser } = require("../src/auth/supabaseAuth");
+const { getPrismaClient } = require("../src/database/prismaClient");
 
 const MODEL_MAP = { student: Student, faculty: Faculty, admin: Admin, super_admin: SuperAdmin };
 
@@ -37,24 +39,64 @@ const protect = async (req, res, next) => {
       return sendError(res, 401, "Not authorised. No token provided.");
     }
     const token = authHeader.slice(7);
-    const decoded = verifyAccessToken(token);
+    let decoded;
+    let user;
+    let role;
 
-    const Model = MODEL_MAP[decoded.role];
-    if (!Model) return sendError(res, 401, "Invalid role in token.");
+    if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
+      try {
+        const supabaseUser = await verifySupabaseAccessToken(token);
+        const mapped = await findMappedUser(supabaseUser.id);
+        if (mapped) {
+          role = mapped.roles[0]?.role.name.toLowerCase() || null;
+          user = {
+            _id: mapped.mongoId || mapped.id,
+            id: mapped.mongoId || mapped.id,
+            name: mapped.name,
+            email: mapped.email,
+            institutionId: mapped.institutionId,
+            isActive: mapped.status === "ACTIVE",
+            platformSuspended: mapped.platformSuspended,
+            mustChangePassword: mapped.mustChangePassword,
+            sessionsInvalidatedAt: mapped.sessionsInvalidatedAt,
+          };
+        }
+      } catch (_supabaseError) {
+        // Fall through to the existing access-token format during cutover.
+      }
+    }
 
-    const user = await Model.findById(decoded.id).select("-password");
-    if (!user) return sendError(res, 401, "Account not found.");
-    if (isAccountBlocked(user)) return sendError(res, 403, "Account deactivated. Contact admin.");
-    const issuedAtMs = decoded.iatMs ?? decoded.iat * 1000;
-    if (user.sessionsInvalidatedAt && issuedAtMs < user.sessionsInvalidatedAt.getTime()) {
-      return sendError(res, 401, "Session expired. Please log in again.");
+    if (!user) {
+      decoded = verifyAccessToken(token);
+      role = decoded.role;
+      const Model = MODEL_MAP[role];
+      if (!Model) return sendError(res, 401, "Invalid role in token.");
+      user = await Model.findById(decoded.id).select("-password");
+      if (!user) return sendError(res, 401, "Account not found.");
+      if (isAccountBlocked(user)) return sendError(res, 403, "Account deactivated. Contact admin.");
+      const issuedAtMs = decoded.iatMs ?? decoded.iat * 1000;
+      if (user.sessionsInvalidatedAt && issuedAtMs < user.sessionsInvalidatedAt.getTime()) {
+        return sendError(res, 401, "Session expired. Please log in again.");
+      }
+    } else if (isAccountBlocked(user)) {
+      return sendError(res, 403, "Account deactivated. Contact admin.");
     }
 
     req.user = user;
-    req.userRole = decoded.role;
+    req.userRole = role;
 
-    if (decoded.role !== "super_admin" && user.institutionId) {
-      const status = await getInstitutionStatus(user.institutionId);
+    if (role !== "super_admin" && user.institutionId) {
+      let status = "active";
+      if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
+        const prisma = getPrismaClient();
+        const institution = await prisma.institution.findUnique({
+          where: { id: user.institutionId },
+          select: { status: true },
+        });
+        status = institution ? String(institution.status).toLowerCase() : "active";
+      } else {
+        status = await getInstitutionStatus(user.institutionId);
+      }
       if (status !== "active") {
         return sendError(res, 403, status === "suspended"
           ? "Your institution's account has been suspended. Contact your institution administrator or the platform for details."
@@ -68,7 +110,7 @@ const protect = async (req, res, next) => {
 
     // Emergency controls: super_admin is always exempt, so a kill switch or
     // freeze can never lock out the one role that can undo it.
-    if (decoded.role !== "super_admin") {
+    if (role !== "super_admin") {
       const { isFrozen, isKilled } = getSystemState();
       if (isKilled) {
         return sendError(res, 503, "The platform is temporarily unavailable. Please try again later.");

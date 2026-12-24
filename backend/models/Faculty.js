@@ -27,10 +27,9 @@ const facultySchema = new mongoose.Schema({
   passwordResetTokenExpiresAt: { type: Date, select: false, default: null },
 }, { timestamps: true });
 
-facultySchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+facultySchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
   this.password = await bcrypt.hash(this.password, 10);
-  next();
 });
 facultySchema.methods.matchPassword = async function (plain) {
   return bcrypt.compare(plain, this.password);

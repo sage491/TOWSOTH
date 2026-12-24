@@ -52,6 +52,7 @@ const main = async () => {
   const env = {
     ...process.env,
     NODE_ENV: "test",
+    DATABASE_PROVIDER: "mongodb",
     PORT: String(PORT),
     MONGO_URI: uri,
     MONGO_TEST_URI: uri,

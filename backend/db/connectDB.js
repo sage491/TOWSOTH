@@ -1,10 +1,22 @@
 const mongoose = require("mongoose");
+const { checkDatabaseReadiness, disconnectPrisma } = require("../src/database/prismaClient");
 
 /**
  * connectDB — Connects to the configured MongoDB database.
  * Called once at server startup.
  */
 const connectDB = async () => {
+  if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
+    const readiness = await checkDatabaseReadiness(15000);
+    if (!readiness.ready) {
+      console.error(`Supabase PostgreSQL connection failed: ${readiness.message}`);
+      await disconnectPrisma();
+      process.exit(1);
+      return;
+    }
+    console.log("✅  Supabase PostgreSQL connected");
+    return;
+  }
   const isTest = process.env.NODE_ENV === "test";
   const mongoUri = isTest ? process.env.MONGO_TEST_URI : process.env.MONGO_URI;
 

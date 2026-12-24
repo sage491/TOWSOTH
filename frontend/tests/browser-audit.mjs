@@ -30,13 +30,14 @@ const MAIL_LOG = path.join(FRONTEND_ROOT, "tests", ".browser-mail.jsonl");
 const BACKEND_LOG = path.join(FRONTEND_ROOT, "tests", ".browser-backend.log");
 const VITE_LOG = path.join(FRONTEND_ROOT, "tests", ".browser-vite.log");
 
+const RUN_SUFFIX = randomBytes(3).toString("hex");
 const SA_EMAIL = "superadmin@towsoth.dev";
 const SA_PASSWORD = "SuperAdmin@123";
-const ADMIN_EMAIL = "admin@browser.audit";
+const ADMIN_EMAIL = `admin-${RUN_SUFFIX}@browser.audit`;
 const ADMIN_PW = "AdminPass1!browser";
-const FACULTY_EMAIL = "faculty@browser.audit";
+const FACULTY_EMAIL = `faculty-${RUN_SUFFIX}@browser.audit`;
 const FACULTY_PW = "FacultyPass1!browser";
-const STUDENT_EMAIL = "student@browser.audit";
+const STUDENT_EMAIL = `student-${RUN_SUFFIX}@browser.audit`;
 const STUDENT_PW = "StudentPass1!browser";
 
 const results = [];
@@ -106,7 +107,7 @@ const seed = async () => {
   const created = await callApi("POST", "/super-admin/institutions", {
     token: SA,
     body: {
-      name: "Browser Audit College",
+      name: `Browser Audit College ${RUN_SUFFIX}`,
       type: "College",
       planId: plan._id,
       adminName: "Browser Admin",

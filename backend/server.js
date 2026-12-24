@@ -2,6 +2,15 @@ require("dotenv").config();
 
 const express = require("express");
 const mongoose = require("mongoose");
+const { createSupabaseModel } = require("./src/database/supabase/legacyDocumentModel");
+
+if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
+  const originalMongooseModel = mongoose.model.bind(mongoose);
+  mongoose.model = (name, schema) => {
+    if (schema) return createSupabaseModel(name, schema);
+    return originalMongooseModel(name);
+  };
+}
 const helmet = require("helmet");
 const cors = require("cors");
 const morgan = require("morgan");
@@ -103,11 +112,56 @@ app.use(
 );
 
 // ── Health check ─────────────────────────────────────────────
-app.get("/api/health", (req, res) => {
-  res.json({
+app.get("/api/health/live", (req, res) => {
+  res.status(200).json({
     success: true,
+    status: "live",
+    provider: String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase(),
+  });
+});
+
+app.get("/api/health/ready", async (req, res) => {
+  const provider = String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase();
+  if (provider !== "supabase") {
+    const databaseConnected = mongoose.connection.readyState === 1;
+    return res.status(databaseConnected ? 200 : 503).json({
+      success: databaseConnected,
+      status: databaseConnected ? "ready" : "not_ready",
+      provider,
+    });
+  }
+  const { checkDatabaseReadiness } = require("./src/database/prismaClient");
+  const readiness = await checkDatabaseReadiness(15000);
+  return res.status(readiness.ready ? 200 : 503).json({
+    success: readiness.ready,
+    status: readiness.ready ? "ready" : "not_ready",
+    message: readiness.message,
+    provider,
+    timestamp: new Date(),
+  });
+});
+
+app.get("/api/health", async (req, res) => {
+  const provider = String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase();
+  if (provider === "supabase") {
+    const { checkDatabaseReadiness } = require("./src/database/prismaClient");
+    const readiness = await checkDatabaseReadiness(15000);
+    return res.status(readiness.ready ? 200 : 503).json({
+      success: readiness.ready,
+      message: readiness.ready ? "Towsoth Edu backend is running." : "Database is not ready.",
+      database: readiness.ready ? "up" : "down",
+      databaseStatus: readiness.ready ? "connected" : "disconnected",
+      provider,
+      timestamp: new Date(),
+    });
+  }
+  const databaseConnected = mongoose.connection.readyState === 1;
+  return res.status(databaseConnected ? 200 : 503).json({
+    success: databaseConnected,
     message: "Towsoth Edu backend is running.",
-    database: mongoose.connection.readyState === 1 ? "up" : "down",
+    database: databaseConnected ? "up" : "down",
+    databaseStatus: databaseConnected ? "connected" : "disconnected",
+    provider,
     timestamp: new Date(),
   });
 });
@@ -179,7 +233,12 @@ const start = async () => {
     }, 15000);
     force.unref();
     server.close(async () => {
-      await mongoose.connection.close().catch(() => {});
+      if (String(process.env.DATABASE_PROVIDER || "mongodb").toLowerCase() === "supabase") {
+        const { disconnectPrisma } = require("./src/database/prismaClient");
+        await disconnectPrisma();
+      } else {
+        await mongoose.connection.close().catch(() => {});
+      }
       console.log("✅  Shutdown complete.");
       process.exit(0);
     });
