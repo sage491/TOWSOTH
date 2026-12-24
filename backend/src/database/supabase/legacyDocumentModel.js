@@ -1,6 +1,7 @@
 "use strict";
 
 const { getPrismaClient } = require("../prismaClient");
+const bcrypt = require("bcryptjs");
 
 const getPath = (value, path) => {
   if (!path) return value;
@@ -40,10 +41,15 @@ const matchesValue = (actual, expected) => {
     if (Object.prototype.hasOwnProperty.call(expected, "$in")) return expected.$in.some((item) => matchesValue(actual, item));
     if (Object.prototype.hasOwnProperty.call(expected, "$nin")) return !expected.$nin.some((item) => matchesValue(actual, item));
     if (Object.prototype.hasOwnProperty.call(expected, "$ne")) return String(actual) !== String(expected.$ne);
-    if (Object.prototype.hasOwnProperty.call(expected, "$gt")) return Number(actual) > Number(expected.$gt);
-    if (Object.prototype.hasOwnProperty.call(expected, "$gte")) return Number(actual) >= Number(expected.$gte);
-    if (Object.prototype.hasOwnProperty.call(expected, "$lt")) return Number(actual) < Number(expected.$lt);
-    if (Object.prototype.hasOwnProperty.call(expected, "$lte")) return Number(actual) <= Number(expected.$lte);
+    const getComparableValue = (value) => {
+      if (value instanceof Date) return value.getTime();
+      const timestamp = typeof value === "string" ? Date.parse(value) : NaN;
+      return Number.isFinite(timestamp) ? timestamp : Number(value);
+    };
+    if (Object.prototype.hasOwnProperty.call(expected, "$gt")) return getComparableValue(actual) > getComparableValue(expected.$gt);
+    if (Object.prototype.hasOwnProperty.call(expected, "$gte")) return getComparableValue(actual) >= getComparableValue(expected.$gte);
+    if (Object.prototype.hasOwnProperty.call(expected, "$lt")) return getComparableValue(actual) < getComparableValue(expected.$lt);
+    if (Object.prototype.hasOwnProperty.call(expected, "$lte")) return getComparableValue(actual) <= getComparableValue(expected.$lte);
     if (Object.prototype.hasOwnProperty.call(expected, "$regex")) {
       const flags = expected.$options || "";
       return new RegExp(expected.$regex, flags).test(String(actual ?? ""));
@@ -86,6 +92,7 @@ class SupabaseDocument {
     const mongoId = String(this._id || this.id || cryptoRandomId());
     this._id = mongoId;
     const plain = this.toObject();
+    plain.password = await preparePassword(plain.password);
     const institutionId = plain.institutionId ? String(plain.institutionId) : null;
     await prisma.legacyDocument.upsert({
       where: { modelName_mongoId: { modelName: this._modelName, mongoId } },
@@ -122,6 +129,14 @@ class SupabaseDocument {
 const cryptoRandomId = () => {
   const { randomUUID } = require("crypto");
   return randomUUID();
+};
+
+const isPasswordHash = (value) =>
+  typeof value === "string" && /^\$2[aby]\$\d{2}\$/.test(value);
+
+const preparePassword = async (value) => {
+  if (typeof value !== "string" || value.length === 0 || isPasswordHash(value)) return value;
+  return bcrypt.hash(value, 10);
 };
 
 class SupabaseQuery {
@@ -275,6 +290,16 @@ const createSupabaseModel = (modelName, schema) => {
       return document;
     }
 
+    static async insertMany(payloads = []) {
+      const documents = [];
+      for (const payload of payloads) {
+        const document = new SupabaseDocument(modelName, schema, payload);
+        await document.save();
+        documents.push(document);
+      }
+      return documents;
+    }
+
     static async deleteMany(filter = {}) {
       const rows = await findRows(filter);
       const prisma = getPrismaClient();
@@ -358,7 +383,9 @@ const createSupabaseModel = (modelName, schema) => {
 const applyUpdate = async (modelName, document, update) => {
   const plain = clone(document);
   const set = update.$set || (!update.$inc && !update.$push && !update.$pull && !update.$unset ? update : {});
-  for (const [key, value] of Object.entries(set)) setPath(plain, key, clone(value));
+  for (const [key, value] of Object.entries(set)) {
+    setPath(plain, key, key === "password" ? await preparePassword(clone(value)) : clone(value));
+  }
 
   if (update.$inc) {
     for (const [key, increment] of Object.entries(update.$inc)) {
