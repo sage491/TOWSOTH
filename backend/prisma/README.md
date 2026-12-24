@@ -40,3 +40,19 @@ Set `DATABASE_PROVIDER=supabase` only after:
 4. Authentication mapping has been verified.
 5. Institution isolation and quiz submission tests pass.
 6. A MongoDB backup and rollback window are approved.
+
+## Prisma 8 migration gate
+
+The four original high advisories are resolved by patched transitive overrides
+while the application remains on the validated Prisma 6.19.3 runtime:
+
+- `deepmerge-ts` is pinned to `8.0.3`
+- `effect` is pinned to `3.22.2`
+- `mysql2` is pinned to `3.26.1`
+- `tar` is pinned to `8.2.0`
+
+Do not move the runtime to Prisma 8 until matching `@prisma/client` and
+`@prisma/adapter-pg` releases are published. Prisma 8 also removes the legacy
+`generate` and `validate` CLI commands and requires a contract-first runtime
+migration. Preserve the schema, migrations, and legacy compatibility model
+through each migration phase.

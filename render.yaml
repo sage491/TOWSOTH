@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: towsoth-edu-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install && npm run db:generate
+    startCommand: npm start
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PROVIDER
+        value: supabase
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: API_RATE_LIMIT
+        value: "3000"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: "15000"
+      - key: DB_IDLE_TIMEOUT_MS
+        value: "30000"
+      - key: DB_KEEPALIVE_INITIAL_MS
+        value: "10000"

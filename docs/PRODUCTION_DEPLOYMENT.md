@@ -9,8 +9,8 @@ This guide covers deploying **Towsoth Edu** (Express/Mongoose backend + React/Vi
 | Component | Technology | Recommended Host | Notes |
 |---|---|---|---|
 | **Frontend** | React 18 + Vite 6 + TailwindCSS v4 | Vercel (or static CDN) | Single-page app with `frontend/vercel.json` rewrite to `index.html` |
-| **Backend** | Node.js + Express 4 + Mongoose 8 | Render (single instance) | Rate limiting & 30 s institution status cache are in-memory per process; run a single backend instance |
-| **Database** | MongoDB 7+ | MongoDB Atlas | Dedicated production cluster with automated backups |
+| **Backend** | Node.js + Express 4 + Prisma/Supabase | Render (single instance) | Supabase PostgreSQL is primary; the compatibility layer preserves existing API behavior |
+| **Database** | Supabase PostgreSQL / Prisma | Supabase | Primary production database; one pooled PostgreSQL connection |
 | **Email** | Nodemailer (SMTP) | Any transactional SMTP (Resend, SES, SendGrid, Postmark) | Required in production; server refuses to start without SMTP |
 | **File Storage** | Cloudinary (optional) | Cloudinary | Required if content uploads use cloud storage |
 | **AI Features** | Anthropic SDK (optional) | Anthropic API | Required for AI assistant / analytics insights / career insights |
@@ -23,7 +23,7 @@ Institution-branded login uses path-based routing (`https://<frontend-domain>/lo
 ## 2. Startup Security Guard (`backend/utils/configCheck.js`)
 
 When `NODE_ENV=production`, the backend **refuses to start** if any of the following fail:
-- `MONGO_URI` is missing.
+- `DATABASE_PROVIDER=supabase` requires database and Supabase server configuration.
 - `APP_URL` or `CLIENT_ORIGIN` is missing, or does not use `https://`.
 - `SMTP_HOST`, `SMTP_USER`, or `SMTP_PASS` is missing.
 - `JWT_ACCESS_SECRET` or `JWT_REFRESH_SECRET` is missing, shorter than 32 characters, contains placeholder words (`change_this`, `changeme`, `secret`, `example`, `placeholder`), or both secrets are identical.
@@ -44,11 +44,10 @@ node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 |---|---|---|
 | `NODE_ENV` | **Yes** | `production` |
 | `PORT` | No | `5000` (or platform-injected `PORT`) |
-| `MONGO_URI` | **Yes** | `mongodb+srv://<user>:<pass>@cluster.mongodb.net/towsoth_edu?retryWrites=true&w=majority` |
-| `DATABASE_PROVIDER` | No | `mongodb` during migration; set `supabase` only after verified cutover |
-| `DATABASE_URL` | When Supabase cutover | Supabase pooled PostgreSQL connection string |
-| `DIRECT_DATABASE_URL` | When Supabase cutover | Direct PostgreSQL connection string for migrations |
-| `SUPABASE_URL` | When Supabase cutover | Supabase project URL |
+| `DATABASE_PROVIDER` | **Yes** | `supabase` for the production database |
+| `DATABASE_URL` | **Yes** | Supabase Session Pooler PostgreSQL URL on port `5432` |
+| `DIRECT_DATABASE_URL` | **Yes** | Direct Supabase PostgreSQL URL for migrations |
+| `SUPABASE_URL` | **Yes** | Supabase project URL |
 | `SUPABASE_ANON_KEY` | Optional backend | Public Supabase client key; never expose service-role keys |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Supabase server identity key; never add to `VITE_*` variables |
 | `DB_POOL_MAX` | No | `5` application connections |
@@ -90,22 +89,22 @@ node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 
 ---
 
-## 4. MongoDB Setup & Migrations
+## 4. Supabase Setup & Migrations
 
-1. **Provision Cluster:** Create a MongoDB Atlas cluster (M10+ recommended for production) with automated daily snapshots and point-in-time recovery enabled.
-2. **Network Access:** Restrict IP access to Render's outbound IPs (or VPC peering).
-3. **Seed Default Plans (first deploy only):**
-   ```bash
-   cd backend && npm run seed
-   ```
-   This seeds the 3 default plans (`Starter`, `Pro`, `Enterprise`) if none exist.
-4. **Slug Backfill (if upgrading existing institutions without slugs):**
-   Run dry-run first, then apply:
+1. Provision a dedicated production Supabase project.
+2. Configure `DATABASE_URL` with the Session Pooler hostname and port `5432`.
+3. Configure `DIRECT_DATABASE_URL` for controlled migrations.
+4. Enable required Supabase Auth providers and map all application roles independently in Express.
+5. Apply migrations manually after backup and approval:
    ```bash
    cd backend
-   node utils/backfillInstitutionSlugs.js --dry-run
-   node utils/backfillInstitutionSlugs.js --apply
+   npm run db:validate
+   npm run db:deploy
+   npm run db:migrate-mongo:dry-run
+   npm run db:migrate-mongo
    ```
+6. Verify scheduled Supabase backups and a tested restore procedure before cutover.
+7. Preserve existing MongoDB backups; they are rollback evidence and must not be deleted.
 
 ---
 
@@ -125,9 +124,9 @@ cd backend && npm audit --omit=dev --audit-level=high
 
 ### Backend (Render)
 - **Root Directory:** `backend`
-- **Build Command:** `npm install`
+- **Build Command:** `npm install && npm run db:generate`
 - **Start Command:** `npm start` (`node server.js`)
-- **Health Check Path:** `/api/health`
+- **Health Check Path:** `/api/health/ready`
 - **Instances:** `1` (single-instance topology)
 
 ### Frontend (Vercel)
@@ -144,9 +143,9 @@ Run these checks immediately after deploying:
 
 1. **Health Check:**
    ```bash
-   curl -fsS https://<api-domain>/api/health
+   curl -fsS https://<api-domain>/api/health/ready
    ```
-   Confirm HTTP `200` and `databaseStatus` is `connected`.
+   Confirm HTTP `200`, `status` is `ready`, and `provider` is `supabase`.
 
 2. **CORS & Auth Check:**
    - Open `https://<frontend-domain>` in an incognito browser.
@@ -167,5 +166,5 @@ Run these checks immediately after deploying:
 
 1. **Frontend (Vercel):** Promote the previous known-good deployment in the Vercel dashboard (instant edge rollback).
 2. **Backend (Render):** Trigger a manual deploy of the previous release commit / Docker image in Render.
-3. **Database:** Schema changes in this codebase are additive and backward-compatible. If a bad data migration occurred, restore from the MongoDB Atlas snapshot taken prior to deployment.
+3. **Database:** Schema changes are additive and backward-compatible. Restore Supabase only through an approved snapshot/recovery procedure. Preserve and do not delete existing MongoDB backups.
 4. **Emergency Platform Lockout:** If an active incident occurs before rollback completes, log in as Super Admin and use **Emergency Controls → System Freeze** (blocks all non-Super-Admin writes) or **System Kill Switch** (blocks all non-Super-Admin access).

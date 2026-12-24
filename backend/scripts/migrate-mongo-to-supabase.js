@@ -23,6 +23,12 @@ const normalizeUserStatus = (status, platformSuspended) =>
   platformSuspended ? "SUSPENDED" : status === false ? "INACTIVE" : "ACTIVE";
 
 const run = async () => {
+  const dryRun = process.argv.includes("--dry-run");
+  const apply = process.argv.includes("--apply");
+  if (!dryRun && !apply) {
+    throw new Error("Explicit migration mode required. Use --dry-run or --apply.");
+  }
+
   if (!process.env.MONGO_URI) throw new Error("MONGO_URI is required.");
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
 
@@ -33,6 +39,22 @@ const run = async () => {
   const modelsDirectory = path.join(__dirname, "..", "models");
   for (const fileName of fs.readdirSync(modelsDirectory).filter((name) => name.endsWith(".js")).sort()) {
     require(path.join(modelsDirectory, fileName));
+  }
+
+  if (dryRun) {
+    const institutions = await mongoose.model("Institution").countDocuments();
+    let accounts = 0;
+    for (const modelName of ["SuperAdmin", "Admin", "Faculty", "Student"]) {
+      accounts += await mongoose.model(modelName).countDocuments();
+    }
+    let documents = 0;
+    for (const modelName of mongoose.modelNames()) {
+      documents += await mongoose.model(modelName).countDocuments();
+    }
+    console.log(JSON.stringify({ mode: "dry-run", institutions, accounts, documents }, null, 2));
+    await disconnectPrisma();
+    await mongoose.disconnect();
+    return;
   }
 
   const roleNames = ["SUPER_ADMIN", "ADMIN", "FACULTY", "STUDENT"];

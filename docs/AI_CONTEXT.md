@@ -13,7 +13,7 @@ repository. Update only when a change is confirmed by evidence (see AGENTS.md §
 | UI primitives | Radix UI, Lucide React, Recharts, Sonner (toasts) |
 | Data fetching | TanStack React Query v5 + custom `api` client |
 | Backend | Node.js, Express 4, CommonJS modules |
-| Database | MongoDB via Mongoose 8 |
+| Database | Supabase PostgreSQL primary via Prisma + pg; MongoDB compatibility retained for migration/rollback |
 | Auth | JWT (access token in memory + Authorization header, refresh token in httpOnly cookie) |
 | Email | Nodemailer (dev: logs to console; prod: SMTP via env vars) |
 | File storage | Cloudinary (optional) |
@@ -188,7 +188,7 @@ node scripts/ai/verify-project --build  # also runs production build
 - Single login screen routes all roles — no separate login pages per role.
 - Self-service password recovery is available to institution admins, faculty and students; `super_admin` is deliberately excluded and resets others through the super-admin users endpoint.
 - Activation/reset tokens travel in the URL path; Morgan logs them redacted as `/activate/[redacted]` and `/reset-password/[redacted]`.
-- Production startup refuses to boot without `MONGO_URI`, `APP_URL`, `CLIENT_ORIGIN`, SMTP credentials, strong distinct JWT secrets, and HTTPS origins (`utils/configCheck.js`).
+- Production startup requires `DATABASE_PROVIDER=supabase`, the Supabase database/auth variables, `APP_URL`, `CLIENT_ORIGIN`, SMTP credentials, strong distinct JWT secrets, and HTTPS origins (`utils/configCheck.js`).
 - Access token in memory only (never localStorage) to mitigate XSS token theft.
 - CORS: explicit origin allowlist only — no wildcard for credentialed requests.
 - Institution status cached 30 s in middleware to avoid per-request DB lookups.
